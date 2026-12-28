@@ -4,6 +4,8 @@ import { ConfirmDialog } from './components/ConfirmDialog';
 import { ProductForm } from './components/ProductForm';
 import { TopBar } from './components/TopBar';
 import { Toast, type ToastKind, type ToastMessage } from './components/Toast';
+import { ApiSettingsDialog } from './components/ApiSettingsDialog';
+import { buildProductCreatePayload, createProduct } from './api/products';
 import {
   getAIProvider,
   optimizeDraft,
@@ -15,15 +17,12 @@ import {
   defaultPricing,
   deleteDraft,
   getAIProviderKeys,
-  getBrandName,
   getDrafts,
   getPricing,
   getTheme,
   getTemplateCustomFields,
   saveAIProviderKey,
-  saveBrandName,
   saveDraft,
-  savePricing,
   saveTheme,
   saveTemplateCustomFields,
   type PricingSettings,
@@ -43,13 +42,15 @@ import type { LoadedExcelTemplate } from './excel/types';
 type View = 'capture' | 'library';
 const hasProductData = (value: ProductFields) =>
   Object.entries(value).some(([key, field]) =>
-    key === 'productFeatures'
-      ? Array.isArray(field) && field.length > 0
-      : key === 'attributes'
-        ? Boolean(
-            field && typeof field === 'object' && Object.keys(field).length,
-          )
-        : typeof field === 'string' && field.trim().length > 0,
+    key === 'currency'
+      ? false
+      : key === 'productFeatures'
+        ? Array.isArray(field) && field.length > 0
+        : key === 'attributes'
+          ? Boolean(
+              field && typeof field === 'object' && Object.keys(field).length,
+            )
+          : typeof field === 'string' && field.trim().length > 0,
   );
 const withoutMetadata = (draft: ProductDraft): ProductFields => {
   const legacyDraft = draft as ProductDraft & {
@@ -69,6 +70,7 @@ const withoutMetadata = (draft: ProductDraft): ProductFields => {
     aiResult: _aiResult,
     customFields: _customFields,
     currency: _legacyCurrency,
+    brandName: _legacyBrandName,
     mainColor: _mainColor,
     mainMaterial: _mainMaterial,
     bedFrameMaterial: _bedFrameMaterial,
@@ -106,15 +108,18 @@ const withoutMetadata = (draft: ProductDraft): ProductFields => {
   addLegacyAttribute('Product Weight (lbs.)', legacyDraft.productWeight);
   return {
     ...product,
-    brandName: product.brandName ?? '',
+    parentSku: product.parentSku ?? '',
+    currency: _legacyCurrency ?? 'USD',
     attributes,
   };
 };
 
 export default function App() {
   const [product, setProduct] = useState<ProductFields>(emptyProduct);
-  const [brandName, setBrandName] = useState('');
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [categoryPath, setCategoryPath] = useState('');
+  const [rawSourcePayload, setRawSourcePayload] =
+    useState<Record<string, unknown>>();
   const [hasUnsavedProduct, setHasUnsavedProduct] = useState(false);
   const [view, setView] = useState<View>('capture');
   const [drafts, setDrafts] = useState<ProductDraft[]>([]);
@@ -126,6 +131,8 @@ export default function App() {
   >(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [apiSettingsOpen, setApiSettingsOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [excelBusy, setExcelBusy] = useState(false);
   const [excelTemplate, setExcelTemplate] =
@@ -144,7 +151,6 @@ export default function App() {
     title: string;
     message: string;
   } | null>(null);
-  const brandNameLoaded = useRef(false);
   const confirmationResolver = useRef<((confirmed: boolean) => void) | null>(
     null,
   );
@@ -177,24 +183,7 @@ export default function App() {
     void getAIProviderKeys()
       .then(setApiKeys)
       .catch(() => setApiKeys({ gemini: '', deepseek: '' }));
-    void getBrandName()
-      .then((savedBrandName) => {
-        setBrandName(savedBrandName);
-        setProduct((current) => ({
-          ...current,
-          brandName: current.brandName || savedBrandName,
-        }));
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        brandNameLoaded.current = true;
-      });
   }, []);
-
-  function updatePricing(next: PricingSettings) {
-    setPricing(next);
-    void savePricing(next);
-  }
 
   function updateTheme(next: ThemeId) {
     setTheme(next);
@@ -202,23 +191,6 @@ export default function App() {
       showToast('主题已临时应用，但未能保存到本机。', 'error'),
     );
   }
-
-  const parseAmount = (value: string) =>
-    Number.parseFloat(value.replace(/,/g, ''));
-  const purchasePrice = parseAmount(product.originalPrice || product.salePrice);
-  const fulfillmentCost = parseAmount(product.fulfillment);
-  const totalRate =
-    (pricing.commission +
-      pricing.damage +
-      pricing.advertising +
-      pricing.profit) /
-    100;
-  const listingPrice =
-    Number.isFinite(purchasePrice) &&
-    Number.isFinite(fulfillmentCost) &&
-    totalRate < 1
-      ? ((purchasePrice + fulfillmentCost) / (1 - totalRate)).toFixed(2)
-      : '';
 
   async function toggleView() {
     if (view === 'capture') {
@@ -240,7 +212,7 @@ export default function App() {
       hasUnsavedProduct &&
       hasProductData(product) &&
       !(await askConfirmation(
-        '当前采集的信息还没有暂存。继续后将用新商品信息替换当前内容。',
+        '当前采集的信息还没有提交。继续后将用新商品信息替换当前内容。',
       ))
     ) {
       return;
@@ -249,6 +221,14 @@ export default function App() {
     setToast(null);
     try {
       const result = await scrapeActiveTab();
+      // Show the API-derived fields immediately so the user can inspect them
+      // even when a capture filter is not satisfied.
+      setProduct({ ...result.product, parentSku: product.parentSku || '' });
+      setSourceUrl(result.sourceUrl ?? '');
+      setCategoryPath(result.categoryPath ?? '');
+      setRawSourcePayload(result.rawPayload);
+      setHasUnsavedProduct(true);
+
       const available = Number.parseInt(
         result.product.available.replace(/,/g, ''),
         10,
@@ -261,7 +241,7 @@ export default function App() {
         unmet.push(
           Number.isFinite(available)
             ? `库存 ${available} 件，不大于设定值 ${filters.minAvailable} 件`
-            : '页面未采集到库存',
+            : '接口未返回库存数量',
         );
       }
       if (
@@ -277,41 +257,20 @@ export default function App() {
       if (
         unmet.length &&
         !(await askConfirmation(
-          `${unmet.join('；')}。仍要继续采集吗？`,
+          `采集结果已显示在页面上。${unmet.join('；')}。仍要保留这份信息并继续核对吗？`,
           '未满足过滤条件',
         ))
       ) {
-        showToast(`已取消采集：${unmet.join('；')}。`, 'info');
+        showToast(
+          `信息已显示供核对；过滤条件未满足：${unmet.join('；')}。`,
+          'info',
+        );
         return;
       }
-      const code = result.product.itemCode.trim().toLocaleLowerCase();
-      if (code) {
-        const stored = await getDrafts();
-        const match = stored.find(
-          (draft) => draft.itemCode.trim().toLocaleLowerCase() === code,
-        );
-        const currentMatch =
-          product.itemCode.trim().toLocaleLowerCase() === code;
-        if (match || currentMatch) {
-          showToast(
-            match
-              ? `Item Code ${result.product.itemCode} 已暂存在本机，未重复采集。`
-              : `Item Code ${result.product.itemCode} 与当前未暂存商品相同，保留现有信息。`,
-            'info',
-          );
-          return;
-        }
-      }
-      setProduct({
-        ...result.product,
-        brandName: brandName || result.product.brandName,
-      });
-      setActiveId(null);
-      setHasUnsavedProduct(true);
       showToast(
         result.warnings.length
           ? `采集完成。${result.warnings.join(' ')}`
-          : '采集完成，请检查字段后确认暂存。',
+          : '采集完成，请检查字段后提交。',
         result.warnings.length ? 'info' : 'success',
       );
     } catch (error) {
@@ -324,49 +283,39 @@ export default function App() {
     }
   }
 
-  async function save() {
-    if (!product.productName && !product.itemCode) {
-      showToast('至少补充 Product Name 或 Item Code 后再保存。', 'error');
+  async function submitProduct() {
+    if (!product.itemCode.trim()) {
+      showToast('缺少 Item Code，无法提交商品。', 'error');
       return;
     }
+    if (!product.productName.trim()) {
+      showToast('缺少 Product Name，无法提交商品。', 'error');
+      return;
+    }
+    setSubmitting(true);
     try {
-      const allDrafts = await getDrafts();
-      const duplicate =
-        product.itemCode.trim() &&
-        allDrafts.find(
-          (item) =>
-            item.id !== activeId &&
-            item.itemCode.trim().toLocaleLowerCase() ===
-              product.itemCode.trim().toLocaleLowerCase(),
-        );
-      if (duplicate) {
-        showToast(
-          `Item Code ${product.itemCode} 已存在于暂存商品中，不能重复保存。`,
-          'error',
-        );
-        return;
-      }
-      const existing = allDrafts.find((item) => item.id === activeId);
-      const now = new Date().toISOString();
-      const draft: ProductDraft = {
-        ...product,
-        id: activeId || crypto.randomUUID(),
-        createdAt: existing?.createdAt || now,
-        updatedAt: now,
-      };
-      await saveDraft(draft);
-      setDrafts(await getDrafts());
-      setProduct(emptyProduct());
-      setActiveId(null);
+      await createProduct(
+        buildProductCreatePayload(
+          product,
+          sourceUrl,
+          categoryPath,
+          rawSourcePayload,
+        ),
+      );
+      const parentSku = product.parentSku;
+      setProduct({ ...emptyProduct(), parentSku });
+      setSourceUrl('');
+      setCategoryPath('');
+      setRawSourcePayload(undefined);
       setHasUnsavedProduct(false);
-      showToast('商品已成功暂存，采集页面已清空。', 'success');
+      showToast('商品已成功提交到本地服务。', 'success');
     } catch (error) {
       showToast(
-        error instanceof Error
-          ? `暂存失败：${error.message}`
-          : '暂存失败，请重试。',
+        error instanceof Error ? error.message : '商品提交失败，请重试。',
         'error',
       );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -538,7 +487,7 @@ export default function App() {
     }
     const exportDrafts = drafts.map((draft) => ({
       ...draft,
-      brandName: draft.brandName?.trim() || brandName.trim(),
+      brandName: draft.brandName?.trim() || '',
     }));
     const missingBrandDraft = exportDrafts.find((draft) => !draft.brandName);
     if (missingBrandDraft) {
@@ -587,6 +536,7 @@ export default function App() {
         theme={theme}
         onThemeChange={updateTheme}
         onToggleView={() => void toggleView()}
+        onOpenApiSettings={() => setApiSettingsOpen(true)}
       />
       <Toast toast={toast} onDismiss={dismissToast} />
       <main className="mx-auto max-w-[600px] px-5 pb-7 pt-[22px] max-[360px]:px-4">
@@ -595,30 +545,21 @@ export default function App() {
             product={product}
             onProductChange={(nextProduct) => {
               setProduct(nextProduct);
-              if (nextProduct.brandName !== product.brandName) {
-                setBrandName(nextProduct.brandName);
-                if (brandNameLoaded.current) {
-                  void saveBrandName(nextProduct.brandName).catch(() =>
-                    showToast('Brand Name 暂未能保存到本机。', 'error'),
-                  );
-                }
-              }
               setHasUnsavedProduct(true);
             }}
             filters={filters}
-            pricing={pricing}
-            listingPrice={listingPrice}
             busy={busy}
             onCapture={() => void capture()}
-            onPricingChange={updatePricing}
             onFilterChange={setFilters}
             onClear={() => {
               setProduct(emptyProduct());
-              setActiveId(null);
+              setSourceUrl('');
+              setCategoryPath('');
               setHasUnsavedProduct(false);
               setToast(null);
             }}
-            onSave={() => void save()}
+            onSubmit={() => void submitProduct()}
+            submitting={submitting}
           />
         ) : (
           <DraftLibrary
@@ -628,9 +569,7 @@ export default function App() {
             onOpen={(draft) => {
               setProduct({
                 ...withoutMetadata(draft),
-                brandName: draft.brandName?.trim() || brandName,
               });
-              setActiveId(draft.id);
               setHasUnsavedProduct(false);
               setToast(null);
               setView('capture');
@@ -665,7 +604,7 @@ export default function App() {
         )}
       </main>
       <footer className="px-0 pb-[15px] pt-2.5 text-center text-[9px] text-[var(--text-muted)]">
-        Listing Loom <span className="px-1">·</span> 本地优先，人工确认
+        Listing Loom <span className="px-1">·</span> 商品信息提交到本地服务
       </footer>
       {confirmation && (
         <ConfirmDialog
@@ -673,6 +612,15 @@ export default function App() {
           message={confirmation.message}
           onConfirm={() => resolveConfirmation(true)}
           onCancel={() => resolveConfirmation(false)}
+        />
+      )}
+      {apiSettingsOpen && (
+        <ApiSettingsDialog
+          onClose={() => setApiSettingsOpen(false)}
+          onSaved={(apiBaseUrl) =>
+            showToast(`商品服务 API 已设置为 ${apiBaseUrl}`, 'success')
+          }
+          onHealthCheckPassed={() => showToast('服务检查通过', 'success')}
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { themes, type ThemeId } from '../theme';
-import { CaptureIcon, LibraryIcon, PaletteIcon } from './icons';
+import { CaptureIcon, LibraryIcon, PaletteIcon, SettingsIcon } from './icons';
 
 type View = 'capture' | 'library';
 interface TopBarProps {
@@ -8,6 +8,7 @@ interface TopBarProps {
   theme: ThemeId;
   onThemeChange: (theme: ThemeId) => void;
   onToggleView: () => void;
+  onOpenApiSettings: () => void;
 }
 
 export function TopBar({
@@ -15,6 +16,7 @@ export function TopBar({
   theme,
   onThemeChange,
   onToggleView,
+  onOpenApiSettings,
 }: TopBarProps) {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const tooltip = view === 'capture' ? '暂存商品' : '商品采集';
@@ -75,11 +77,19 @@ export function TopBar({
           </div>
         )}
         <button
+          onClick={onOpenApiSettings}
+          title="商品服务 API 设置"
+          aria-label="商品服务 API 设置"
+          className="grid size-[34px] place-items-center rounded-[9px] border-0 bg-[var(--surface-soft)] text-[var(--text-secondary)] transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          <SettingsIcon className="size-[18px]" />
+        </button>
+        <button
           onClick={onToggleView}
           title={tooltip}
           aria-label={tooltip}
           aria-pressed={view === 'library'}
-          className="grid size-[34px] place-items-center rounded-[9px] border-0 bg-[var(--surface-soft)] text-[var(--text-secondary)] transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          className="hidden size-[34px] place-items-center rounded-[9px] border-0 bg-[var(--surface-soft)] text-[var(--text-secondary)] transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
         >
           {view === 'capture' ? (
             <CaptureIcon className="size-[18px]" />

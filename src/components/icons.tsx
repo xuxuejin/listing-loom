@@ -18,6 +18,26 @@ export function PaletteIcon({ className }: IconProps) {
   );
 }
 
+export function SettingsIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      <circle cx="10" cy="10" r="2.6" />
+      <path
+        d="M10 2.5v1.4M10 16.1v1.4M17.5 10h-1.4M3.9 10H2.5m12.8-5.3-1 1m-8.6 8.6-1 1m10.6 0-1-1m-8.6-8.6-1-1"
+        strokeLinecap="round"
+      />
+      <circle cx="10" cy="10" r="6.8" />
+    </svg>
+  );
+}
+
 export function CaptureIcon({ className }: IconProps) {
   return (
     <svg

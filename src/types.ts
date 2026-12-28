@@ -1,5 +1,5 @@
 export interface ProductFields {
-  brandName: string;
+  parentSku: string;
   itemCode: string;
   productName: string;
   originalPrice: string;
@@ -7,6 +7,7 @@ export interface ProductFields {
   discount: string;
   available: string;
   fulfillment: string;
+  currency: string;
   productFeatures: string[];
   attributes: Record<string, string>;
 }
@@ -17,6 +18,8 @@ export interface CustomProductField {
 }
 
 export interface ProductDraft extends ProductFields {
+  /** Kept for legacy drafts and the hidden export page only. */
+  brandName?: string;
   id: string;
   createdAt: string;
   updatedAt: string;
@@ -35,6 +38,10 @@ export interface AIListingContent {
 export interface ProductExtractionResult {
   product: ProductFields;
   warnings: string[];
+  sourceUrl?: string;
+  categoryPath?: string;
+  /** Original API responses retained for backend diagnostics and future remapping. */
+  rawPayload?: Record<string, unknown>;
 }
 
 export interface CaptureFilters {
@@ -43,7 +50,7 @@ export interface CaptureFilters {
 }
 
 export const emptyProduct = (): ProductFields => ({
-  brandName: '',
+  parentSku: '',
   itemCode: '',
   productName: '',
   originalPrice: '',
@@ -51,12 +58,13 @@ export const emptyProduct = (): ProductFields => ({
   discount: '',
   available: '',
   fulfillment: '',
+  currency: 'USD',
   productFeatures: [],
   attributes: {},
 });
 
 export const fieldLabels: Record<keyof ProductFields, string> = {
-  brandName: 'Brand Name',
+  parentSku: '父SKU',
   itemCode: 'Item Code',
   productName: 'Product Name',
   originalPrice: 'Original Price',
@@ -64,6 +72,7 @@ export const fieldLabels: Record<keyof ProductFields, string> = {
   discount: 'Discount',
   available: 'Available',
   fulfillment: 'Fulfillment',
+  currency: 'Currency',
   productFeatures: 'Product Features',
   attributes: 'Additional Product Attributes',
 };

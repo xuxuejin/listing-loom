@@ -27,7 +27,13 @@ pnpm dev
 
 开发预览应从扩展图标打开。Vite 使用 `127.0.0.1:5173` 提供热更新资源，开发构建输出在 `dev-dist/`；不需要把 localhost 页面作为产品界面。开发构建会额外声明本机开发服务器的 host permission，生产构建不会带上该权限。
 
-侧边栏保持打开时，点击“标记页面节点”会在点击当下查询浏览器当前选中的标签页，再通过 `scripting.executeScript()` 读取该页 DOM。扩展声明了 HTTP/HTTPS 网站访问权限，以支持切换标签后从侧边栏采集；扩展只在用户点击按钮时读取当前页。Chrome 内部页、Chrome 网上应用店和新标签页仍不可注入。
+侧边栏保持打开时，点击“采集商品信息”会在点击当下查询当前选中的 gigab2b 商品标签页，并从该页面会话请求商品基础信息和价格接口。商品数据会显示在面板里供核对，点击“提交”后发送给已配置的 FastAPI 服务。
+
+## FastAPI 商品服务
+
+点击顶部齿轮打开“商品服务 API”设置。填写 API 根地址，例如 `http://127.0.0.1:8000`，点击“保存并授权”；插件会请求 Chrome 授予该主机的访问权限。“测试服务”检查 `/health/live`，要求返回 `{ "status": "ok" }`。提交商品时使用 `POST {API 根地址}/api/v1/products/`。
+
+API 地址保存在 `chrome.storage.local`。域名权限是可选权限，插件只在用户保存配置时申请；更换服务域名时需要再次授权。扩展 side panel 的请求依赖 Chrome host permission；若另有普通网页前端直接请求 FastAPI，再为该网页 origin 配置 FastAPI CORS。
 
 ## 生产构建
 
@@ -43,19 +49,19 @@ pnpm build
 - Original Price（原价）、Sale Price（促销价）、Discount（折扣）
 - Available、Fulfillment
 - Product Features、Main Color、Main Material、Bed Frame Material
-- Assembled Length (in.)、Assembled Width (in.)、Assembled Height (in.)、Product Weight (lbs.)
+- 组装产品长宽高重、包装长宽高重，以及接口返回的其他规格属性
 
-不采集商品图片。采集器按 gigab2b 商品页标签和 DOM 结构提取信息：普通字段读取标签的下一个兄弟元素，Available 读取前一个兄弟元素；价格、Product Features 和 Fulfillment 使用专用规则。页面结构变化可能导致部分字段为空；保存前请人工核对。
+不采集商品图片。采集器从 gigab2b 商品基础信息和价格接口解析字段；原始接口响应也会随商品提交到 `raw_payload.source_api`，供服务端后续补充映射或排查。
 
 ## 草稿存储与 AI
 
-商品草稿和 AI 优化结果保存在扩展自己的 `chrome.storage.local` 中，不上传到 Listing Loom 服务器。在暂存页左侧选择模型，云端模型会显示对应的 API Key 输入框；右侧点击“优化”后处理全部暂存商品：
+旧的草稿、AI 优化和 Excel 导出页面代码仍保留，入口暂时隐藏。相关 AI Key、主题和模板自定义字段保存在扩展自己的 `chrome.storage.local` 中：
 
 - **Gemini API**：可选择 Gemini 3.8 Flash、3.6 Flash 或 3.5 Flash-Lite。输入 Google Gemini API Key 后保存在本机扩展存储；商品名称、Features 和已采集规格会发送给 Google。请求使用 Gemini Interactions API，并关闭服务端交互存储。
 - **DeepSeek API**：可选择 DeepSeek V4.1 Flash 或 V4 Pro，并填写 DeepSeek API Key。DeepSeek-R1 和 V3/V3.2 已作为停用选项标出：官方旧模型 API 已退役，不能继续通过旧模型名调用。
 - **Gemini Nano**：无需 Key，通过 Chrome Prompt API 在本机生成。需要支持 Prompt API 的 Chrome 版本、设备和可用模型；不满足时扩展会提示原因。
 
-生成结果包括 Product Title、5–8 条 About This Item、Product Description 和 Search Keywords，可从对应草稿的“优化结果”按钮查看。AI 文案是待审核草稿，请发布前人工核对商品事实、拼写及平台政策。卸载扩展或清除扩展数据前，请先导出备份。
+生成结果包括 Product Title、5–8 条 About This Item、Product Description 和 Search Keywords。AI 文案是待审核草稿，请发布前人工核对商品事实、拼写及平台政策。
 
 ## 工程结构
 
@@ -69,15 +75,12 @@ listing-loom/
 ├── src/
 │   ├── main.tsx         # React 应用入口
 │   ├── App.tsx          # 应用状态、采集和草稿操作
-│   ├── ai.ts            # Gemini API 与 Chrome 内置 AI 调用和结果解析
+│   ├── ai/              # AI 模型、供应商调用、提示词和结果解析
 │   ├── components/      # 侧边栏可复用 UI 组件
-│   │   ├── TopBar.tsx
-│   │   ├── ProductForm.tsx
-│   │   ├── ProductField.tsx
-│   │   └── DraftLibrary.tsx
+│   ├── api/             # FastAPI 商品提交与动态 API 主机权限
 │   ├── background.ts    # 扩展 service worker；配置点击工具栏图标打开侧边栏
-│   ├── scraper.ts       # 在当前标签页提取商品字段
-│   ├── storage.ts       # chrome.storage.local 草稿读写
+│   ├── gigaScraper.ts   # 从 gigab2b 商品和价格接口提取数据
+│   ├── storage.ts       # chrome.storage.local 设置与旧草稿读写
 │   ├── style.css        # Tailwind CSS 入口、主题和全局基础样式
 │   └── types.ts         # 商品草稿数据类型
 ├── dev-dist/            # 开发服务器生成，加载到浏览器用于热更新

@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import type { CaptureFilters, ProductFields } from '../types';
 import { fieldLabels } from '../types';
-import type { PricingSettings } from '../storage';
 import { DisclosureIcon } from './icons';
 
 interface ProductFormProps {
   product: ProductFields;
   onProductChange: (product: ProductFields) => void;
   filters: CaptureFilters;
-  pricing: PricingSettings;
-  listingPrice: string;
   onCapture: () => void;
-  onPricingChange: (pricing: PricingSettings) => void;
   onFilterChange: (filters: CaptureFilters) => void;
   onClear: () => void;
-  onSave: () => void;
+  onSubmit: () => void;
+  submitting: boolean;
   busy: boolean;
 }
 
@@ -39,6 +36,12 @@ function featurePreview(value: string) {
   return `${text.slice(0, 42)} … ${text.slice(-28)}`;
 }
 
+function displayMoney(value: string, currency: string) {
+  if (!value) return value;
+  const prefix = currency === 'CAD' ? 'CAN$' : currency === 'USD' ? '$' : `${currency} `;
+  return `${prefix}${value}`;
+}
+
 function ReadOnlyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="border-b border-[var(--border)] py-3 last:border-b-0">
@@ -56,17 +59,14 @@ export function ProductForm({
   product,
   onProductChange,
   filters,
-  pricing,
-  listingPrice,
   onCapture,
-  onPricingChange,
   onFilterChange,
   onClear,
-  onSave,
+  onSubmit,
+  submitting,
   busy,
 }: ProductFormProps) {
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [pricingOpen, setPricingOpen] = useState(false);
   return (
     <section>
       <div className="flex items-end justify-between">
@@ -80,10 +80,12 @@ export function ProductForm({
         </div>
       </div>
       <label className="mb-4 block text-[10px] font-semibold text-[var(--text-muted)]">
-        Brand Name
+        父SKU
         <input
-          value={product.brandName ?? ''}
-          onChange={(event) => onProductChange({ ...product, brandName: event.target.value })}
+          value={product.parentSku}
+          maxLength={128}
+          onChange={(event) => onProductChange({ ...product, parentSku: event.target.value })}
+          placeholder="留空表示不指定父 SKU"
           className="mt-1.5 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-xs font-normal text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         />
       </label>
@@ -141,69 +143,6 @@ export function ProductForm({
                 <span>%</span>
               </span>
             </label>
-          </div>
-        )}
-      </div>
-      <div className="mb-4">
-        <button
-          type="button"
-          aria-expanded={pricingOpen}
-          aria-controls="pricing-settings"
-          onClick={() => setPricingOpen((open) => !open)}
-          className="inline-flex w-fit items-center gap-1.5 border-0 bg-transparent p-0 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--accent)]"
-        >
-          <DisclosureTriangle open={pricingOpen} />
-          定价参数
-        </button>
-        {pricingOpen && (
-          <div id="pricing-settings" className="mt-2 flex flex-col gap-3">
-            <p className="m-0 text-[10px] leading-relaxed text-[var(--text-muted)]">
-              挂牌价根据采购价、运费和以下比例实时计算。
-            </p>
-            {(
-              [
-                ['commission', '佣金'],
-                ['damage', '货损'],
-                ['advertising', '广告'],
-                ['profit', '利润'],
-              ] as const
-            ).map(([key, label]) => (
-              <label
-                key={key}
-                className="flex items-center justify-between gap-3 text-[10px] font-medium text-[var(--text-muted)]"
-              >
-                <span>{label}</span>
-                <span className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    max="99"
-                    step="0.1"
-                    value={pricing[key]}
-                    onChange={(event) =>
-                      onPricingChange({
-                        ...pricing,
-                        [key]: Math.max(0, Number(event.target.value)),
-                      })
-                    }
-                    className="w-24 rounded-md border border-[var(--border)] px-2 py-1.5 text-right text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
-                  />
-                  <span>%</span>
-                </span>
-              </label>
-            ))}
-            <div className="flex justify-between border-t border-[var(--border)] pt-2 text-[10px] text-[var(--text-muted)]">
-              <span>合计定价比例</span>
-              <strong className="text-[var(--text-primary)]">
-                {(
-                  pricing.commission +
-                  pricing.damage +
-                  pricing.advertising +
-                  pricing.profit
-                ).toFixed(1)}
-                %
-              </strong>
-            </div>
           </div>
         )}
       </div>
@@ -265,11 +204,14 @@ export function ProductForm({
             <div key={key}>
               <ReadOnlyField
                 label={fieldLabels[key]}
-                value={typeof product[key] === 'string' ? product[key] : ''}
+                value={
+                  typeof product[key] === 'string'
+                    ? ['originalPrice', 'salePrice', 'fulfillment'].includes(key)
+                      ? displayMoney(product[key], product.currency)
+                      : product[key]
+                    : ''
+                }
               />
-              {key === 'salePrice' && (
-                <ReadOnlyField label="Listing Price" value={listingPrice} />
-              )}
             </div>
           ),
         )}
@@ -278,10 +220,11 @@ export function ProductForm({
       <div className="sticky bottom-0 mt-3 flex gap-2 bg-mist py-3 pb-1">
         <button
           type="button"
-          onClick={onSave}
+          onClick={onSubmit}
+          disabled={submitting}
           className={`${buttonBase} flex-1 bg-forest text-[var(--accent-contrast)] shadow-sm`}
         >
-          确认并暂存
+          {submitting ? '正在提交…' : '提交'}
         </button>
       </div>
     </section>
