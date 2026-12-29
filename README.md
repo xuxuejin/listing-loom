@@ -46,12 +46,13 @@ pnpm build
 ## 采集字段
 
 - Item Code、Product Name
+- Product Description（读取接口中的 `description_copy`）
 - Original Price（原价）、Sale Price（促销价）、Discount（折扣）
 - Available、Fulfillment
 - Product Features、Main Color、Main Material、Bed Frame Material
 - 组装产品长宽高重、包装长宽高重，以及接口返回的其他规格属性
 
-不采集商品图片。采集器从 gigab2b 商品基础信息和价格接口解析字段；原始接口响应也会随商品提交到 `raw_payload.source_api`，供服务端后续补充映射或排查。
+采集器从 gigab2b 商品基础信息和价格接口解析字段，并从 `retail_ready_info.images` 保存原图名称和去除 URL 参数后的地址。原始接口快照会写入 `raw_payload.source_api`，并排除无关的卖家、仓储和履约细节。
 
 ## 草稿存储与 AI
 

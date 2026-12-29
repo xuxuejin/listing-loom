@@ -1,4 +1,4 @@
-import type { ProductFields } from '../types';
+import type { ProductFields, ProductPreviewImage } from '../types';
 import { apiEndpoint, getApiBaseUrl, hasApiHostPermission } from './config';
 
 export interface ProductCreatePayload {
@@ -8,7 +8,10 @@ export interface ProductCreatePayload {
   source_url: string | null;
   category_path: string | null;
   title: string;
+  product_description: string | null;
   price: number | null;
+  original_price: number | null;
+  discount: number;
   shipping_fee: number | null;
   currency: string;
   stock: number | null;
@@ -22,12 +25,17 @@ export interface ProductCreatePayload {
   package_weight: string | null;
   basic_info: Record<string, unknown>;
   product_features: string[];
-  preview_images: string[];
-  asset_package_url: string | null;
-  oss_images: string[];
+  preview_images: ProductPreviewImage[];
   media_status: 'none';
-  media_error: string | null;
   raw_payload: Record<string, unknown>;
+}
+
+function sourceDomain(sourceUrl: string): string {
+  try {
+    return new URL(sourceUrl).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
 }
 
 function numberOrNull(value: string): number | null {
@@ -64,6 +72,33 @@ function withOriginalUnit(
     : item.value;
 }
 
+const duplicateDimensionAttribute =
+  /^(?:assembled\s+(?:length|width|height)|product\s+weight|package\s+(?:length|width|height|weight))\b/i;
+
+const excludedRawKeys = new Set([
+  'other_info',
+  'seller_info',
+  'thumb_url',
+  'warehouse_service_information',
+  'handling_time_info',
+  'onsite_warehouse_list',
+  'supported_operations_info',
+  'storage_fee_info',
+]);
+
+function keepProductRawData(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(keepProductRawData);
+  if (typeof value !== 'object' || value === null) return value;
+
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([key, nestedValue]) =>
+      excludedRawKeys.has(key.toLocaleLowerCase())
+        ? []
+        : [[key, keepProductRawData(nestedValue)]],
+    ),
+  );
+}
+
 export function buildProductCreatePayload(
   product: ProductFields,
   sourceUrl: string,
@@ -71,23 +106,28 @@ export function buildProductCreatePayload(
   rawSourcePayload?: Record<string, unknown>,
 ): ProductCreatePayload {
   const price = numberOrNull(product.salePrice || product.originalPrice);
+  const originalPrice = numberOrNull(
+    product.originalPrice || product.salePrice,
+  );
   const shippingFee = numberOrNull(product.fulfillment);
   const stockValue = numberOrNull(product.available);
-  const basicInfo = {
-    ...product.attributes,
-    original_price: product.originalPrice || null,
-    sale_price: product.salePrice || null,
-    discount: product.discount || null,
-  };
+  const basicInfo = Object.fromEntries(
+    Object.entries(product.attributes).filter(
+      ([label]) => !duplicateDimensionAttribute.test(label),
+    ),
+  );
 
   return {
     parent_sku: product.parentSku.trim() || null,
     sku: product.itemCode.trim(),
-    source_platform: 'giga',
+    source_platform: sourceDomain(sourceUrl),
     source_url: sourceUrl || null,
     category_path: categoryPath || null,
     title: product.productName.trim(),
+    product_description: product.productDescription.trim() || null,
     price,
+    original_price: originalPrice,
+    discount: numberOrNull(product.discount) ?? 0,
     shipping_fee: shippingFee,
     currency: product.currency.trim() || 'USD',
     stock: stockValue === null ? null : Math.trunc(stockValue),
@@ -122,20 +162,19 @@ export function buildProductCreatePayload(
     ),
     basic_info: basicInfo,
     product_features: [...product.productFeatures],
-    preview_images: [],
-    asset_package_url: null,
-    oss_images: [],
+    preview_images: product.previewImages.map(({ name, url }) => ({
+      name,
+      url,
+    })),
     media_status: 'none',
-    media_error: null,
-    raw_payload: {
-      parent_sku: product.parentSku.trim() || null,
-      sku: product.itemCode,
-      source_platform: 'giga',
-      source_url: sourceUrl || null,
-      category_path: categoryPath || null,
-      product,
-      source_api: rawSourcePayload ?? null,
-    },
+    raw_payload: rawSourcePayload
+      ? {
+          source_api: keepProductRawData(rawSourcePayload) as Record<
+            string,
+            unknown
+          >,
+        }
+      : {},
   };
 }
 

@@ -11,6 +11,8 @@ interface ProductFormProps {
   onFilterChange: (filters: CaptureFilters) => void;
   onClear: () => void;
   onSubmit: () => void;
+  onExportCsv: () => void;
+  onExportJson: () => void;
   submitting: boolean;
   busy: boolean;
 }
@@ -18,6 +20,7 @@ interface ProductFormProps {
 const fieldOrder: Array<keyof ProductFields> = [
   'itemCode',
   'productName',
+  'productDescription',
   'originalPrice',
   'salePrice',
   'discount',
@@ -38,7 +41,8 @@ function featurePreview(value: string) {
 
 function displayMoney(value: string, currency: string) {
   if (!value) return value;
-  const prefix = currency === 'CAD' ? 'CAN$' : currency === 'USD' ? '$' : `${currency} `;
+  const prefix =
+    currency === 'CAD' ? 'CAN$' : currency === 'USD' ? '$' : `${currency} `;
   return `${prefix}${value}`;
 }
 
@@ -63,6 +67,8 @@ export function ProductForm({
   onFilterChange,
   onClear,
   onSubmit,
+  onExportCsv,
+  onExportJson,
   submitting,
   busy,
 }: ProductFormProps) {
@@ -84,7 +90,9 @@ export function ProductForm({
         <input
           value={product.parentSku}
           maxLength={128}
-          onChange={(event) => onProductChange({ ...product, parentSku: event.target.value })}
+          onChange={(event) =>
+            onProductChange({ ...product, parentSku: event.target.value })
+          }
           placeholder="留空表示不指定父 SKU"
           className="mt-1.5 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-xs font-normal text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
         />
@@ -173,12 +181,16 @@ export function ProductForm({
                   {Object.entries(product.attributes).map(([name, value]) => (
                     <div key={name} className="contents">
                       <dt className="text-[var(--text-muted)]">{name}</dt>
-                      <dd className="m-0 break-words text-[var(--text-primary)]">{value}</dd>
+                      <dd className="m-0 break-words text-[var(--text-primary)]">
+                        {value}
+                      </dd>
                     </div>
                   ))}
                 </dl>
               ) : (
-                <dd className="m-0 text-[12px] text-[var(--text-muted)]">未采集到</dd>
+                <dd className="m-0 text-[12px] text-[var(--text-muted)]">
+                  未采集到
+                </dd>
               )}
             </div>
           ) : key === 'productFeatures' ? (
@@ -206,7 +218,9 @@ export function ProductForm({
                 label={fieldLabels[key]}
                 value={
                   typeof product[key] === 'string'
-                    ? ['originalPrice', 'salePrice', 'fulfillment'].includes(key)
+                    ? ['originalPrice', 'salePrice', 'fulfillment'].includes(
+                        key,
+                      )
                       ? displayMoney(product[key], product.currency)
                       : product[key]
                     : ''
@@ -217,14 +231,30 @@ export function ProductForm({
         )}
       </dl>
 
-      <div className="sticky bottom-0 mt-3 flex gap-2 bg-mist py-3 pb-1">
+      <div className="sticky bottom-0 mt-3 grid grid-cols-3 gap-2 bg-mist py-3 pb-1">
         <button
           type="button"
           onClick={onSubmit}
           disabled={submitting}
-          className={`${buttonBase} flex-1 bg-forest text-[var(--accent-contrast)] shadow-sm`}
+          className={`${buttonBase} bg-forest text-[var(--accent-contrast)] shadow-sm`}
         >
           {submitting ? '正在提交…' : '提交'}
+        </button>
+        <button
+          type="button"
+          onClick={onExportCsv}
+          disabled={submitting}
+          className={`${buttonBase} border border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)] disabled:opacity-60`}
+        >
+          导出 CSV
+        </button>
+        <button
+          type="button"
+          onClick={onExportJson}
+          disabled={submitting}
+          className={`${buttonBase} border border-[var(--accent)] bg-[var(--surface)] text-[var(--accent)] disabled:opacity-60`}
+        >
+          导出 JSON
         </button>
       </div>
     </section>

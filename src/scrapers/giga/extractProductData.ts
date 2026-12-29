@@ -1,4 +1,4 @@
-import type { ProductExtractionResult } from '../../types';
+import type { ProductExtractionResult, ProductPreviewImage } from '../../types';
 
 type JsonRecord = Record<string, unknown>;
 
@@ -6,7 +6,8 @@ const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const text = (value: unknown): string => {
-  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  if (typeof value === 'string' || typeof value === 'number')
+    return String(value).trim();
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   return '';
 };
@@ -53,11 +54,7 @@ function getProductInfo(response: unknown): JsonRecord {
 
 function getPriceInfo(response: unknown): JsonRecord {
   const root = isRecord(response) ? response : {};
-  const candidates = [
-    read(root, 'data', 'data'),
-    read(root, 'data'),
-    root,
-  ];
+  const candidates = [read(root, 'data', 'data'), read(root, 'data'), root];
   const priceInfo = candidates.find(
     (candidate) =>
       isRecord(candidate) &&
@@ -78,7 +75,8 @@ function htmlToTextList(value: unknown): string[] {
       .map((item) => item.textContent?.replace(/\s+/g, ' ').trim() || '')
       .filter(Boolean);
     if (listItems.length) return listItems;
-    const plainText = document.body.textContent?.replace(/\s+/g, ' ').trim() || '';
+    const plainText =
+      document.body.textContent?.replace(/\s+/g, ' ').trim() || '';
     return plainText ? [plainText] : [];
   }
 
@@ -93,15 +91,74 @@ function htmlToTextList(value: unknown): string[] {
     .filter(Boolean);
 }
 
+function getRetailReadyInfo(response: unknown, info: JsonRecord): JsonRecord {
+  const candidates = [
+    read(info, 'retail_ready_info'),
+    read(response, 'data', 'product_info', 'retail_ready_info'),
+    read(response, 'data', 'data', 'product_info', 'retail_ready_info'),
+    read(response, 'product_info', 'retail_ready_info'),
+    read(response, 'retail_ready_info'),
+  ];
+  return (
+    candidates.find(
+      (candidate): candidate is JsonRecord =>
+        isRecord(candidate) && Object.keys(candidate).length > 0,
+    ) ?? {}
+  );
+}
+
+function extractPreviewImages(
+  response: unknown,
+  info: JsonRecord,
+): ProductPreviewImage[] {
+  const retailReadyInfo = getRetailReadyInfo(response, info);
+  const imageRows = read(retailReadyInfo, 'images');
+  if (Array.isArray(imageRows)) {
+    const images = imageRows.flatMap((image) => {
+      if (!isRecord(image)) return [];
+      const name = text(image.name);
+      const url = text(image.url).split(/[?#]/, 1)[0];
+      return name && url ? [{ name, url }] : [];
+    });
+    if (images.length) return images;
+  }
+
+  const imageListCandidates = [
+    read(info, 'image_list'),
+    read(response, 'data', 'product_info', 'image_list'),
+    read(response, 'data', 'data', 'product_info', 'image_list'),
+    read(response, 'product_info', 'image_list'),
+    read(response, 'image_list'),
+  ];
+  for (const candidate of imageListCandidates) {
+    if (!Array.isArray(candidate)) continue;
+    const images = candidate.flatMap((image) => {
+      if (!isRecord(image)) return [];
+      const url = text(image.popup).split(/[?#]/, 1)[0];
+      return url ? [{ name: '', url }] : [];
+    });
+    if (images.length) return images;
+  }
+
+  return [];
+}
+
 function unitLabel(unit: string, kind: 'length' | 'weight'): string {
   const normalized = unit.toLocaleLowerCase();
   if (kind === 'length') {
-    if (normalized.includes('英寸') || normalized.includes('inch')) return 'in.';
-    if (normalized.includes('厘米') || normalized.includes('centimeter')) return 'cm';
+    if (normalized.includes('英寸') || normalized.includes('inch'))
+      return 'in.';
+    if (normalized.includes('厘米') || normalized.includes('centimeter'))
+      return 'cm';
     return unit;
   }
   if (normalized.includes('磅') || normalized.includes('pound')) return 'lbs.';
-  if (normalized.includes('千克') || normalized.includes('公斤') || normalized.includes('kg')) return 'kg';
+  if (
+    normalized.includes('千克') ||
+    normalized.includes('公斤') ||
+    normalized.includes('kg')
+  )
+    return 'kg';
   return unit;
 }
 
@@ -112,11 +169,15 @@ function addAttribute(
 ): void {
   const cleanLabel = label.replace(/\s+/g, ' ').trim();
   const cleanValue = text(value);
-  if (!cleanLabel || !cleanValue || /^package\s*size\b/i.test(cleanLabel)) return;
+  if (!cleanLabel || !cleanValue || /^package\s*size\b/i.test(cleanLabel))
+    return;
   attributes[cleanLabel] = cleanValue;
 }
 
-function addCustomFields(attributes: Record<string, string>, fields: unknown): void {
+function addCustomFields(
+  attributes: Record<string, string>,
+  fields: unknown,
+): void {
   if (!Array.isArray(fields)) return;
   for (const field of fields) {
     if (!isRecord(field)) continue;
@@ -197,19 +258,31 @@ export function extractGigaProductData(
   const dimensions = isRecord(specification.product_dimensions)
     ? specification.product_dimensions
     : {};
-  const assembled = isRecord(dimensions.assemble_info) ? dimensions.assemble_info : {};
+  const assembled = isRecord(dimensions.assemble_info)
+    ? dimensions.assemble_info
+    : {};
   const packageSize = isRecord(specification.package_size)
     ? specification.package_size
     : {};
-  const packageGeneral = isRecord(packageSize.general) ? packageSize.general : {};
+  const packageGeneral = isRecord(packageSize.general)
+    ? packageSize.general
+    : {};
   const lengthUnit = unitLabel(text(dimensions.unit_length), 'length');
   const weightUnit = unitLabel(text(dimensions.unit_weight), 'weight');
   const packageLengthUnit = unitLabel(
-    firstText(packageSize.unit_length, packageSize.simple_unit_length, dimensions.unit_length),
+    firstText(
+      packageSize.unit_length,
+      packageSize.simple_unit_length,
+      dimensions.unit_length,
+    ),
     'length',
   );
   const packageWeightUnit = unitLabel(
-    firstText(packageSize.unit_weight, packageSize.simple_unit_weight, dimensions.unit_weight),
+    firstText(
+      packageSize.unit_weight,
+      packageSize.simple_unit_weight,
+      dimensions.unit_weight,
+    ),
     'weight',
   );
   const attributes: Record<string, string> = {};
@@ -288,7 +361,12 @@ export function extractGigaProductData(
   const discountPriceText = moneyText(basePriceInfo.discount_price);
   const regularAmount = moneyNumber(regularPriceText);
   const discountAmount = moneyNumber(discountPriceText);
-  const discountDetail = read(priceInfo, 'discount_info', 'current_discount', 'discount_detail');
+  const discountDetail = read(
+    priceInfo,
+    'discount_info',
+    'current_discount',
+    'discount_detail',
+  );
   const explicitDiscount = isRecord(discountDetail)
     ? moneyNumber(text(discountDetail.discount))
     : undefined;
@@ -322,8 +400,14 @@ export function extractGigaProductData(
     info.shipping_fee,
   );
   const fulfillmentAmount = moneyNumber(fulfillmentText);
-  const listedQuantity = quantityNumber(read(priceInfo, 'quantity', 'quantity'));
-  const distributedQuantities = read(priceInfo, 'stock_distributions', 'distributions');
+  const listedQuantity = quantityNumber(
+    read(priceInfo, 'quantity', 'quantity'),
+  );
+  const distributedQuantities = read(
+    priceInfo,
+    'stock_distributions',
+    'distributions',
+  );
   const distributionQuantityList = Array.isArray(distributedQuantities)
     ? distributedQuantities
         .map((distribution) =>
@@ -344,7 +428,11 @@ export function extractGigaProductData(
   ]
     .map(quantityNumber)
     .find((quantity) => quantity !== undefined);
-  const warehouseRows = read(info, 'warehouse_service_information', 'onsite_warehouse_list');
+  const warehouseRows = read(
+    info,
+    'warehouse_service_information',
+    'onsite_warehouse_list',
+  );
   const warehouseQuantities = Array.isArray(warehouseRows)
     ? warehouseRows
         .map((warehouse) =>
@@ -361,12 +449,14 @@ export function extractGigaProductData(
       : distributedQuantity !== undefined
         ? String(distributedQuantity)
         : directAvailable !== undefined
-      ? String(directAvailable)
-      : warehouseAvailable !== undefined
-        ? String(warehouseAvailable)
-        : '';
+          ? String(directAvailable)
+          : warehouseAvailable !== undefined
+            ? String(warehouseAvailable)
+            : '';
 
-  const categoryInfo = Array.isArray(info.category_info) ? info.category_info : [];
+  const categoryInfo = Array.isArray(info.category_info)
+    ? info.category_info
+    : [];
   const categoryPath = categoryInfo
     .map((item) => (isRecord(item) ? text(item.name) : ''))
     .filter(Boolean)
@@ -376,7 +466,8 @@ export function extractGigaProductData(
     warnings.push('product_info 接口未包含原价或促销价。');
   }
   if (!available) warnings.push('product_info 接口未包含库存数量。');
-  if (!fulfillmentText) warnings.push('product_info 接口未包含 Fulfillment 运费。');
+  if (!fulfillmentText)
+    warnings.push('product_info 接口未包含 Fulfillment 运费。');
   const currency = firstText(
     priceInfo.currency,
     priceInfo.currency_code,
@@ -385,20 +476,27 @@ export function extractGigaProductData(
     currencyFromText(regularPriceText),
     'USD',
   );
+  const retailReadyInfo = getRetailReadyInfo(response, info);
+  const productDescription = firstText(
+    read(retailReadyInfo, 'description_copy'),
+  );
 
   return {
     product: {
       parentSku: '',
       itemCode: firstText(info.sku, specification.sku),
       productName: firstText(info.product_name, specification.product_name),
+      productDescription,
       originalPrice: originalPriceText || salePriceText,
       salePrice: salePriceText || originalPriceText,
       discount: computedDiscount === undefined ? '' : `${computedDiscount}%`,
       available,
-      fulfillment: fulfillmentAmount === undefined ? '' : fulfillmentAmount.toFixed(2),
+      fulfillment:
+        fulfillmentAmount === undefined ? '' : fulfillmentAmount.toFixed(2),
       currency,
       productFeatures: htmlToTextList(info.characteristic),
       attributes,
+      previewImages: extractPreviewImages(response, info),
     },
     warnings,
     categoryPath: categoryPath || undefined,

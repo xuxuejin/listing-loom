@@ -6,6 +6,7 @@ import { TopBar } from './components/TopBar';
 import { Toast, type ToastKind, type ToastMessage } from './components/Toast';
 import { ApiSettingsDialog } from './components/ApiSettingsDialog';
 import { buildProductCreatePayload, createProduct } from './api/products';
+import { downloadProductCsv, downloadProductJson } from './api/exportProduct';
 import {
   getAIProvider,
   optimizeDraft,
@@ -44,7 +45,7 @@ const hasProductData = (value: ProductFields) =>
   Object.entries(value).some(([key, field]) =>
     key === 'currency'
       ? false
-      : key === 'productFeatures'
+      : key === 'productFeatures' || key === 'previewImages'
         ? Array.isArray(field) && field.length > 0
         : key === 'attributes'
           ? Boolean(
@@ -70,6 +71,8 @@ const withoutMetadata = (draft: ProductDraft): ProductFields => {
     aiResult: _aiResult,
     customFields: _customFields,
     currency: _legacyCurrency,
+    productDescription: _legacyProductDescription,
+    previewImages: _legacyPreviewImages,
     brandName: _legacyBrandName,
     mainColor: _mainColor,
     mainMaterial: _mainMaterial,
@@ -109,8 +112,12 @@ const withoutMetadata = (draft: ProductDraft): ProductFields => {
   return {
     ...product,
     parentSku: product.parentSku ?? '',
+    productDescription: _legacyProductDescription ?? '',
     currency: _legacyCurrency ?? 'USD',
     attributes,
+    previewImages: Array.isArray(_legacyPreviewImages)
+      ? _legacyPreviewImages
+      : [],
   };
 };
 
@@ -221,8 +228,6 @@ export default function App() {
     setToast(null);
     try {
       const result = await scrapeActiveTab();
-      // Show the API-derived fields immediately so the user can inspect them
-      // even when a capture filter is not satisfied.
       setProduct({ ...result.product, parentSku: product.parentSku || '' });
       setSourceUrl(result.sourceUrl ?? '');
       setCategoryPath(result.categoryPath ?? '');
@@ -316,6 +321,33 @@ export default function App() {
       );
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  function exportCurrentProduct(format: 'csv' | 'json') {
+    if (!hasProductData(product)) {
+      showToast('请先采集商品信息，再导出文件。', 'info');
+      return;
+    }
+
+    try {
+      const payload = buildProductCreatePayload(
+        product,
+        sourceUrl,
+        categoryPath,
+        rawSourcePayload,
+      );
+      if (format === 'csv') {
+        downloadProductCsv(payload);
+      } else {
+        downloadProductJson(payload);
+      }
+      showToast(`商品数据已导出为 ${format.toUpperCase()}。`, 'success');
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : '商品数据导出失败。',
+        'error',
+      );
     }
   }
 
@@ -559,6 +591,8 @@ export default function App() {
               setToast(null);
             }}
             onSubmit={() => void submitProduct()}
+            onExportCsv={() => exportCurrentProduct('csv')}
+            onExportJson={() => exportCurrentProduct('json')}
             submitting={submitting}
           />
         ) : (

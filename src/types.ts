@@ -2,6 +2,7 @@ export interface ProductFields {
   parentSku: string;
   itemCode: string;
   productName: string;
+  productDescription: string;
   originalPrice: string;
   salePrice: string;
   discount: string;
@@ -10,6 +11,12 @@ export interface ProductFields {
   currency: string;
   productFeatures: string[];
   attributes: Record<string, string>;
+  previewImages: ProductPreviewImage[];
+}
+
+export interface ProductPreviewImage {
+  name: string;
+  url: string;
 }
 
 export interface CustomProductField {
@@ -53,6 +60,7 @@ export const emptyProduct = (): ProductFields => ({
   parentSku: '',
   itemCode: '',
   productName: '',
+  productDescription: '',
   originalPrice: '',
   salePrice: '',
   discount: '',
@@ -61,12 +69,14 @@ export const emptyProduct = (): ProductFields => ({
   currency: 'USD',
   productFeatures: [],
   attributes: {},
+  previewImages: [],
 });
 
 export const fieldLabels: Record<keyof ProductFields, string> = {
   parentSku: '父SKU',
   itemCode: 'Item Code',
   productName: 'Product Name',
+  productDescription: 'Product Description',
   originalPrice: 'Original Price',
   salePrice: 'Sale Price',
   discount: 'Discount',
@@ -75,4 +85,5 @@ export const fieldLabels: Record<keyof ProductFields, string> = {
   currency: 'Currency',
   productFeatures: 'Product Features',
   attributes: 'Additional Product Attributes',
+  previewImages: 'Preview Images',
 };
