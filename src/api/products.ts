@@ -26,7 +26,6 @@ export interface ProductCreatePayload {
   basic_info: Record<string, unknown>;
   product_features: string[];
   preview_images: ProductPreviewImage[];
-  media_status: 'none';
   raw_payload: Record<string, unknown>;
 }
 
@@ -166,7 +165,6 @@ export function buildProductCreatePayload(
       name,
       url,
     })),
-    media_status: 'none',
     raw_payload: rawSourcePayload
       ? {
           source_api: keepProductRawData(rawSourcePayload) as Record<
